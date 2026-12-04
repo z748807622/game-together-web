@@ -620,6 +620,11 @@
     return pendingConnect;
   }
 
+  function readCode() {
+    var raw = $('code').value || '';
+    return window.RoomCode ? window.RoomCode.normalize(raw) : raw.trim().toUpperCase();
+  }
+
   function meta() {
     return { name: ($('nickname').value || '').trim() || '匿名' };
   }
@@ -636,7 +641,7 @@
   };
 
   $('btnJoin').onclick = function () {
-    var code = ($('code').value || '').trim().toUpperCase();
+    var code = readCode();
     if (code.length !== 4) return toast('房间码是 4 位字母数字', 'bad');
     ensureClient().then(function () {
       client.join(code, ($('pwd').value || ''), meta());
@@ -738,11 +743,8 @@
     });
   });
 
-  $('code').addEventListener('input', function (ev) {
-    var el = ev.target;
-    var clean = el.value.toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 4);
-    if (clean !== el.value) el.value = clean;
-  });
+  // 房间码只允许字母/数字；中文 26 键输入法组合期间不改写 value。
+  if (window.RoomCode) window.RoomCode.bind($('code'));
 
   window.addEventListener('beforeunload', function () {
     if (client) client.close();

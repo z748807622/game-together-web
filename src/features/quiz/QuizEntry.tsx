@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 
+import { RoomCodeInput } from '@/components/RoomCodeInput'
 import type { RelayStatus } from '@/features/relay'
+import { normalizeRoomCode } from '@/lib/roomCode'
 
 interface Props {
   status: RelayStatus
@@ -14,7 +16,7 @@ interface Props {
 
 export function QuizEntry({ status, lastError, initialCode, onCreate, onJoin, onRetry }: Props) {
   const [nickname, setNickname] = useState('玩家')
-  const [code, setCode] = useState(initialCode.toUpperCase())
+  const [code, setCode] = useState(() => normalizeRoomCode(initialCode))
 
   const connected = status === 'connected'
   const busy = status === 'connecting' || status === 'reconnecting'
@@ -28,7 +30,7 @@ export function QuizEntry({ status, lastError, initialCode, onCreate, onJoin, on
   const handleJoin = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!connected) return
-    onJoin(nickname.trim() || '玩家', code.trim().toUpperCase())
+    onJoin(nickname.trim() || '玩家', code)
   }
 
   return (
@@ -79,21 +81,17 @@ export function QuizEntry({ status, lastError, initialCode, onCreate, onJoin, on
         <form className="quiz-form" onSubmit={handleJoin}>
           <label className="quiz-field">
             <span>房间码</span>
-            <input
+            <RoomCodeInput
               className="quiz-input quiz-input-code"
               value={code}
-              maxLength={4}
               placeholder="K7QF"
-              autoComplete="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              onChange={(event) => setCode(event.target.value.toUpperCase())}
+              onChange={setCode}
             />
           </label>
           <button
             className="quiz-button quiz-button-ghost"
             type="submit"
-            disabled={!connected || code.trim().length !== 4}
+            disabled={!connected || code.length !== 4}
           >
             加入房间
           </button>

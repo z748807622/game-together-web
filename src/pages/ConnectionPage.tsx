@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 
+import { RoomCodeInput } from '@/components/RoomCodeInput'
 import { useRelayStore, type RelayStatus } from '@/features/relay'
 
 const STATUS_META: Record<RelayStatus, { label: string; tone: 'ok' | 'warn' | 'muted' }> = {
@@ -204,13 +205,12 @@ export function ConnectionPage() {
               <div className="field-row">
                 <div className="field">
                   <label htmlFor="room-code">房间码</label>
-                  <input
+                  <RoomCodeInput
                     id="room-code"
                     className="input input-code"
-                    maxLength={4}
                     placeholder="K7QF"
                     value={code}
-                    onChange={(event) => setCode(event.target.value.toUpperCase())}
+                    onChange={setCode}
                   />
                 </div>
                 <div className="field">
@@ -230,7 +230,7 @@ export function ConnectionPage() {
                 <button
                   className="button button-primary"
                   type="submit"
-                  disabled={!connected || !!room || code.trim().length !== 4}
+                  disabled={!connected || !!room || code.length !== 4}
                 >
                   加入房间
                 </button>

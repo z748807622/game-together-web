@@ -246,7 +246,7 @@
     <div class="row"><button id="btnCreate" class="block">创建房间</button></div>
     <div class="sep">或加入已有房间</div>
     <div class="row">
-      <input id="code" class="code" maxlength="4" placeholder="4 位房间码" autocapitalize="characters" autocomplete="off">
+      <input id="code" class="code" placeholder="4 位房间码" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">
       <button id="btnJoin" class="ghost">加入</button>
     </div>
     <p id="joinHint" class="hint">一人创建房间拿到 4 位码，其他人输入房间码加入。</p>
@@ -303,6 +303,7 @@
 
 <script src="config.js"></script>
 <script src="relay.js"></script>
+<script src="room-code.js"></script>
 <script src="plane-core.js"></script>
 <script src="plane-net.js"></script>
 <script src="plane.js"></script>
