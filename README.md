@@ -1,7 +1,8 @@
 # game-together-web
 
 `game-together-server` 的 Web 前端。React + TypeScript + Vite，已经接好同源 `/ws`、`/api` 开发代理、
-nginx 同源部署样例、中继协议 v2 的 TypeScript 客户端、连接调试页，以及**知识抢答**玩法。
+nginx 同源部署样例、中继协议 v2 的 TypeScript 客户端、连接调试页，以及**知识抢答**、**猜数字**、
+**打飞机**三款玩法。
 
 ## 技术栈
 
@@ -38,6 +39,8 @@ src/
     members.ts           成员 meta 解析与展示模型
     store.ts             Zustand 连接/房间状态
     codec.test.ts        协议黄金向量测试
+  features/games/        首页游戏列表数据
+    catalog.ts           游戏名、介绍、入口、人数与标签
   features/quiz/         知识抢答：房主权威规则、UI、音效、动效
     core.ts              分类/准备/答题/错题/计分/公布/下一题
     useQuizGame.ts       房主计时、API、sessionStorage、重连同步
@@ -47,6 +50,7 @@ src/
   lib/health.ts          /healthz 健康检查
   pages/                 首页、连接调试、404
   styles/global.css      全局样式（无 UI 组件库）
+public/games/            从 server 迁移的猜数字、打飞机独立页面
 deploy/nginx.conf        同源部署 nginx 样例
 ```
 
@@ -67,9 +71,11 @@ npm run dev
 
 打开 <http://localhost:5173>：
 
-- `/` 首页会请求同源 `/healthz`，显示后端房间统计。
+- `/` 首页展示游戏列表，并请求同源 `/healthz` 显示后端状态，可手动重新检测。
 - `/quiz` 知识抢答：房主选分类、所有人准备后开始。
-- `/connect` 连接调试页可以连接、创建/加入房间、查看成员和协议事件。
+- `/games/bulls.html` 猜数字：双人回合制，各设暗号轮流猜。
+- `/games/plane.html` 打飞机：2–4 人合作纵版射击。
+- `/connect` 连接调试页（不在一级导航，直接访问）可以连接、创建/加入房间、查看成员和协议事件。
 - Vite 把 `/ws`、`/healthz`、`/api` 代理到 `http://127.0.0.1:8080`，前端代码只写同源路径。
 - 手机同一局域网访问 `http://<电脑 IP>:5173` 也能用（Vite `host: true`）。
 
@@ -79,15 +85,15 @@ npm run dev
 
 `/quiz` 是独立的答题舞台页（不套营销页布局），当前采用**房主权威**：
 
-1. 房主输入/选择分类，点「确认分类」；前端先调后端 `POST /api/quiz/questions` 校验并预取 10 题。
+1. 房主在大厅设置题目数量（5–10）和每题时间（10–30 秒），输入/选择分类后点「确认分类」；前端先调后端 `POST /api/quiz/questions` 预取题目（按题数额外多取备用题）。
 2. 分类通过现有 relay 广播给所有人；玩家点「准备」/取消，房主汇总 `quiz.ready_state`。
 3. 所有在线非房主玩家准备后房主可开始；1 人局确认分类后也可直接开始。
-4. 5 道有效题、每题 4 个选项、10 秒；剩余 3 秒「滴」，点选项「木质轻点」；顶栏可静音。
+4. 按设置的题数和时间进行：5–10 道有效题、每题 10–30 秒；题干出现后 0.8 秒才显示选项。剩余 3 秒「滴」，点选项「木质轻点」；顶栏可静音。
 5. 选择即锁定；点「错题」后再点选项会自动取消错题票并正常作答。
-6. 全员回应/超时后公布答案；公布 3 秒后自动下一题；全员错题有 800ms 反悔窗口，作废题不占 5 题。
+6. 全员回应/超时后公布答案；公布 3 秒后自动下一题；全员错题有 800ms 反悔窗口，作废题不占有效题数。
 7. 答题页固定一屏（`100dvh`）：HUD、2×2 选项、错题按钮、解析和底部计分条都在视口内，不产生纵向滚动。
 8. 底部计分条始终展示全员分数；公布时数字 count-up、`+N` 浮标、名次 FLIP 重排。
-9. 结算后房主点「再来一局」会清空分类和准备状态，必须重新确认分类才能开始；自定义分类最多 200 字。
+9. 结算后房主点「再来一局」会清空分类和准备状态，必须重新确认分类才能开始；题目数量和时间设置会保留。自定义分类最多 200 字。
 
 计分：
 
@@ -105,6 +111,19 @@ npm run dev
 详细规则、消息和 API 见 `game-together-server/docs/quiz-game.md`。房主刷新会从 sessionStorage 恢复本局；房主离开/被转移则本局结束。后端配置 `QUIZ_AI_ENABLED` 后由 DeepSeek 生成题目，分类列表会显示「AI」；持久化与 AI 审题仍在后续计划中，见 `game-together-server/docs/quiz-ai-generation.md`。
 
 开发态可直接打开 `/quiz?mock=lobby|ready|all-ready|question|reveal|invalid|result` 预览全部视觉状态，并试听点击音/3 秒「滴」。
+
+## 猜数字与打飞机
+
+这两款游戏迁移自 `game-together-server/web`，保留原有的独立页面与 `window.Relay` 客户端，
+静态文件放在 `public/games/`，构建时会原样复制到 `dist/games/`：
+
+- `/games/bulls.html`：双人猜数字，各设一个 4 位暗号，轮流猜直到凑齐 4 个全对。
+- `/games/plane.html`：2–4 人合作纵版射击，主机权威模拟，队友发送目标点并渲染 15Hz 快照。
+
+页面仍走同源 `/ws`，断线重连、刷新恢复和二进制 payload 行为与迁移前一致；顶栏「← 返回首页」回到 React 首页。
+玩法和协议细节见 `game-together-server/docs/bulls-game.md`、`game-together-server/docs/plane-game.md`。
+新增游戏时编辑 `src/features/games/catalog.ts`，首页列表和顶部导航会自动更新；独立 HTML 页面用
+`external: true` 标记为整页跳转。
 
 ## 环境变量
 

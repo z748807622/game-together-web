@@ -64,7 +64,9 @@ export function parseQuizMessage(payload: Uint8Array): QuizMessage | null {
         typeof raw.lobbyRev !== 'number' ||
         !isNumberArray(raw.eligible) ||
         !isNumberArray(raw.ready) ||
-        typeof raw.allReady !== 'boolean'
+        typeof raw.allReady !== 'boolean' ||
+        (raw.totalQuestions !== undefined && typeof raw.totalQuestions !== 'number') ||
+        (raw.durationMs !== undefined && typeof raw.durationMs !== 'number')
       ) {
         return null
       }
@@ -78,7 +80,8 @@ export function parseQuizMessage(payload: Uint8Array): QuizMessage | null {
         !isString(raw.qid) ||
         !Array.isArray(raw.options) ||
         raw.options.length !== 4 ||
-        !isNumberArray(raw.eligible)
+        !isNumberArray(raw.eligible) ||
+        (raw.optionsInMs !== undefined && typeof raw.optionsInMs !== 'number')
       ) {
         return null
       }
@@ -119,6 +122,7 @@ export function parseQuizMessage(payload: Uint8Array): QuizMessage | null {
       break
     case 'quiz.state':
       if (!isString(raw.phase)) return null
+      if (raw.optionsInMs !== undefined && typeof raw.optionsInMs !== 'number') return null
       break
     case 'quiz.end':
       if (!isString(raw.gameId) || !Array.isArray(raw.leaderboard)) return null

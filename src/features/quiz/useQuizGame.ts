@@ -429,6 +429,7 @@ export function useQuizGame({ room, mySlot, isHost, status }: UseQuizGameInput) 
       const host = hostRef.current
       if (!host) return
       if (host.phase === 'question' || host.phase === 'reveal') return
+      const total = viewRef.current.total
       setStarting(true)
       setCategoryError(null)
       const controller = new AbortController()
@@ -437,14 +438,14 @@ export function useQuizGame({ room, mySlot, isHost, status }: UseQuizGameInput) 
         const result = await fetchQuestions(
           {
             category,
-            count: 10,
+            count: Math.min(20, total + 5),
             excludeIds: aiModeRef.current ? seenIdsRef.current.slice(-200) : [],
             room: roomRef.current.code,
           },
           controller.signal,
         )
-        if (result.questions.length < 5) {
-          setCategoryError('该分类可用题目不足 5 道，请换一个分类')
+        if (result.questions.length < total) {
+          setCategoryError(`该分类可用题目不足 ${total} 道，请减少题目数量或换一个分类`)
           return
         }
         const messages = host.confirmCategory(category, result.questions, onlineSlots(), Date.now())
@@ -472,6 +473,16 @@ export function useQuizGame({ room, mySlot, isHost, status }: UseQuizGameInput) 
         window.clearTimeout(timeout)
         setStarting(false)
       }
+    },
+    [emitHost, onlineSlots],
+  )
+
+  const updateSettings = useCallback(
+    (totalQuestions: number, seconds: number) => {
+      if (!isHostRef.current) return
+      const host = hostRef.current
+      if (!host) return
+      emitHost(host.setSettings(totalQuestions, seconds * 1000, onlineSlots(), Date.now()))
     },
     [emitHost, onlineSlots],
   )
@@ -521,6 +532,7 @@ export function useQuizGame({ room, mySlot, isHost, status }: UseQuizGameInput) 
     ) {
       return
     }
+    if (Date.now() < current.optionsAt) return
     setPendingChoice(choice)
     setPendingInvalid(false)
     quizAudio.playSelect()
@@ -549,6 +561,7 @@ export function useQuizGame({ room, mySlot, isHost, status }: UseQuizGameInput) 
     ) {
       return
     }
+    if (Date.now() < current.optionsAt) return
     const next = !(current.invalid.includes(mySlotRef.current) || pendingInvalidRef.current)
     setPendingInvalid(next)
     const sent = useRelayStore.getState().broadcast({
@@ -580,6 +593,7 @@ export function useQuizGame({ room, mySlot, isHost, status }: UseQuizGameInput) 
     muted,
     toggleMuted,
     confirmCategory,
+    updateSettings,
     startGame,
     rematch,
     setReady,

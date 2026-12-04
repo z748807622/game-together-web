@@ -18,12 +18,16 @@ export function QuizResult({ view, members, hostSlot, mySlot, isHost, onRematch 
   const names = new Map(members.map((member) => [member.slot, member.name]))
   const leaderboard = sortScores(view.leaderboard.length > 0 ? view.leaderboard : view.scores)
   const winner = leaderboard[0]
+  const answerSeconds = Math.round(view.durationMs / 1000)
 
   return (
     <div className="quiz-result">
       <section className="quiz-result-hero">
         <p className="quiz-eyebrow">FINAL SCORE</p>
         <h1>本局结束</h1>
+        <p className="quiz-result-config">
+          本局 {view.total} 题 · 每题 {answerSeconds} 秒
+        </p>
         {winner && (
           <p className="quiz-result-winner">
             冠军 <strong>{names.get(winner.slot) ?? `玩家 ${winner.slot}`}</strong>

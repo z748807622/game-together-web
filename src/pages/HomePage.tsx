@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { resolveWsUrl } from '@/features/relay'
+import { GAMES } from '@/features/games/catalog'
 import { fetchHealth, type HealthStatus } from '@/lib/health'
 
 type HealthState =
@@ -10,7 +10,6 @@ type HealthState =
 export function HomePage() {
   const [health, setHealth] = useState<HealthState>({ phase: 'loading' })
   const [refreshKey, setRefreshKey] = useState(0)
-  const wsUrl = resolveWsUrl()
 
   useEffect(() => {
     const controller = new AbortController()
@@ -33,46 +32,70 @@ export function HomePage() {
 
   return (
     <div className="page">
-      <section className="hero">
-        <p className="eyebrow">
-          <span className="pulse-dot" />
-          房间制多人游戏
-        </p>
-        <h1>Game Together</h1>
-        <p className="hero-sub">
-          基于 Go 房间中继服务的 Web 前端基线：二进制协议、断线重连、刷新恢复都已就位，
-          接下来的大厅、房间与游戏界面可以直接在这套骨架上生长。
-        </p>
-        <div className="hero-actions">
-          <Link to="/quiz" className="button button-primary">
-            进入知识抢答
-          </Link>
-          <Link to="/connect" className="button button-ghost">
-            连接调试
-          </Link>
-          <a className="button button-ghost" href="/healthz" target="_blank" rel="noreferrer">
-            查看 /healthz
-          </a>
+      <section className="game-section" aria-labelledby="games-heading">
+        <div className="section-head">
+          <div>
+            <p className="eyebrow">游戏列表</p>
+            <h1 id="games-heading">选择要玩的游戏</h1>
+          </div>
+          <span className="badge badge-muted">{GAMES.length} 款游戏</span>
         </div>
+
+        <ul className="game-list">
+          {GAMES.map((game) => (
+            <li key={game.id}>
+              <Link className="game-row" to={game.path} reloadDocument={game.external}>
+                <span className="game-cover" aria-hidden="true">
+                  {game.mark}
+                </span>
+                <span className="game-info">
+                  <span className="game-title-line">
+                    <span className="game-name">{game.name}</span>
+                    <span className="badge badge-ok">可玩</span>
+                  </span>
+                  <span className="game-desc">{game.description}</span>
+                  <span className="game-tags">
+                    <span className="chip">{game.players}</span>
+                    {game.tags.map((tag) => (
+                      <span className="chip chip-muted" key={tag}>
+                        {tag}
+                      </span>
+                    ))}
+                  </span>
+                </span>
+                <span className="game-cta">
+                  开始游戏
+                  <span aria-hidden="true">→</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </section>
 
-      <section className="stat-grid">
-        <article className="card">
-          <div className="card-head">
-            <h2>后端状态</h2>
+      <section className="panel status-panel" aria-labelledby="status-heading">
+        <div className="panel-head">
+          <div className="status-heading">
+            <h2 id="status-heading">后端状态</h2>
             <HealthBadge state={health} />
           </div>
+          <button
+            className="button button-small button-ghost"
+            type="button"
+            onClick={() => {
+              setHealth({ phase: 'loading' })
+              setRefreshKey((key) => key + 1)
+            }}
+          >
+            重新检测
+          </button>
+        </div>
 
-          {health.phase === 'loading' && <p className="muted">正在检测 /healthz…</p>}
+        <div className="status-body" aria-live="polite">
+          {health.phase === 'loading' && <p className="muted">正在检测后端状态…</p>}
 
           {health.phase === 'error' && (
-            <>
-              <p className="alert alert-error">{health.message}</p>
-              <p className="hint">
-                开发时请先在 game-together-server 目录运行 <code>go run ./cmd/server</code>， Vite
-                会把同源 /healthz 代理到 127.0.0.1:8080。
-              </p>
-            </>
+            <p className="alert alert-error">后端服务暂时不可用，请稍后点击「重新检测」再试。</p>
           )}
 
           {health.phase === 'ok' && (
@@ -94,48 +117,7 @@ export function HomePage() {
               </div>
             </>
           )}
-
-          <button
-            className="button button-small button-ghost"
-            type="button"
-            onClick={() => {
-              setHealth({ phase: 'loading' })
-              setRefreshKey((key) => key + 1)
-            }}
-          >
-            重新检测
-          </button>
-        </article>
-
-        <article className="card">
-          <h2>连接配置</h2>
-          <dl className="kv">
-            <div>
-              <dt>WebSocket</dt>
-              <dd>
-                <code>{wsUrl}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>协议</dt>
-              <dd>中继协议 v2 · 8 字节固定头</dd>
-            </div>
-            <div>
-              <dt>传输</dt>
-              <dd>{import.meta.env.DEV ? '开发代理 /ws → Go 后端' : '同源 nginx 反代 /ws'}</dd>
-            </div>
-          </dl>
-        </article>
-
-        <article className="card">
-          <h2>工程基线</h2>
-          <ul className="plain-list">
-            <li>React 19 + TypeScript + Vite</li>
-            <li>React Router 路由 + Zustand 状态</li>
-            <li>中继协议 TS 客户端：自动重连、心跳、刷新恢复</li>
-            <li>oxlint + Prettier + Vitest</li>
-          </ul>
-        </article>
+        </div>
       </section>
     </div>
   )

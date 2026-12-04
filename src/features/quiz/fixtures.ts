@@ -51,6 +51,7 @@ export const mockReveal: QuizRevealPayload = {
 }
 
 export function createMockView(stage: string): QuizViewState {
+  const now = Date.now()
   const base: QuizViewState = {
     phase: 'lobby',
     lobbyRev: 1,
@@ -62,7 +63,8 @@ export function createMockView(stage: string): QuizViewState {
     index: 2,
     total: 5,
     question: mockQuestion,
-    deadlineAt: Date.now() + 7400,
+    optionsAt: 0,
+    deadlineAt: now + 10_800,
     nextAt: 0,
     durationMs: 10000,
     warning: false,
@@ -99,7 +101,7 @@ export function createMockView(stage: string): QuizViewState {
     }
   }
   if (stage === 'question') {
-    return { ...base, phase: 'question', reveal: null }
+    return { ...base, phase: 'question', optionsAt: now + 800, reveal: null }
   }
   if (stage === 'reveal') {
     return {
@@ -110,7 +112,7 @@ export function createMockView(stage: string): QuizViewState {
       scores: mockReveal.scores,
       answered: [1, 2, 3],
       invalid: [],
-      nextAt: Date.now() + 2600,
+      nextAt: now + 2600,
     }
   }
   if (stage === 'invalid') {
@@ -129,7 +131,7 @@ export function createMockView(stage: string): QuizViewState {
         correctSlots: [],
       },
       scores: mockScores,
-      nextAt: Date.now() + 2600,
+      nextAt: now + 2600,
     }
   }
   if (stage === 'result') {

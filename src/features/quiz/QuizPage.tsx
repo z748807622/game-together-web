@@ -103,6 +103,7 @@ function LiveQuizPage({ initialCode }: { initialCode: string }) {
           categoryError={quiz.categoryError}
           starting={quiz.starting}
           onConfirmCategory={(category) => void quiz.confirmCategory(category)}
+          onUpdateSettings={quiz.updateSettings}
           onStart={() => quiz.startGame()}
           onReady={quiz.setReady}
         />

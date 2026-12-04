@@ -5,6 +5,8 @@ import type { QuizCategory } from '@/features/quiz/types'
 import type { QuizViewState } from '@/features/quiz/core'
 
 const MAX_CATEGORY_LENGTH = 200
+const QUESTION_COUNTS = Array.from({ length: 6 }, (_, index) => index + 5)
+const ANSWER_SECONDS = Array.from({ length: 21 }, (_, index) => index + 10)
 
 interface Props {
   view: QuizViewState
@@ -17,6 +19,7 @@ interface Props {
   categoryError: string | null
   starting: boolean
   onConfirmCategory: (category: string) => void
+  onUpdateSettings: (totalQuestions: number, seconds: number) => void
   onStart: () => void
   onReady: (on: boolean) => void
 }
@@ -32,6 +35,7 @@ export function QuizLobby({
   categoryError,
   starting,
   onConfirmCategory,
+  onUpdateSettings,
   onStart,
   onReady,
 }: Props) {
@@ -42,6 +46,7 @@ export function QuizLobby({
   )
   const myReady = view.ready.includes(mySlot)
   const canStart = view.allReady && !!view.category && !starting
+  const answerSeconds = Math.round(view.durationMs / 1000)
 
   const handleConfirm = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -62,6 +67,46 @@ export function QuizLobby({
             ? '确认分类后会广播给所有人；所有人准备后即可开始。'
             : '房主确认分类后，你会在这里看到题目方向。'}
         </p>
+        <p className="quiz-lobby-meta">
+          本局 {view.total} 题 · 每题 {answerSeconds} 秒
+        </p>
+        {isHost && (
+          <div className="quiz-settings">
+            <div className="quiz-settings-row">
+              <label className="quiz-setting">
+                <span>题目数量</span>
+                <select
+                  className="quiz-input quiz-select"
+                  value={view.total}
+                  disabled={starting}
+                  onChange={(event) => onUpdateSettings(Number(event.target.value), answerSeconds)}
+                >
+                  {QUESTION_COUNTS.map((count) => (
+                    <option key={count} value={count}>
+                      {count} 题
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="quiz-setting">
+                <span>每题时间</span>
+                <select
+                  className="quiz-input quiz-select"
+                  value={answerSeconds}
+                  disabled={starting}
+                  onChange={(event) => onUpdateSettings(view.total, Number(event.target.value))}
+                >
+                  {ANSWER_SECONDS.map((seconds) => (
+                    <option key={seconds} value={seconds}>
+                      {seconds} 秒
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className="quiz-hint">修改设置会重置所有人的准备状态。</p>
+          </div>
+        )}
       </section>
 
       <div className="quiz-lobby-grid">
@@ -117,7 +162,8 @@ export function QuizLobby({
               </form>
               {categoryError && <p className="quiz-alert">{categoryError}</p>}
               <p className="quiz-hint">
-                确认分类后会准备 10 道题；自定义分类最多 200 字，每局 5 道有效题、每题 10 秒。
+                确认分类后会准备题目；自定义分类最多 200 字，每局 {view.total} 道有效题、每题{' '}
+                {answerSeconds} 秒。
               </p>
             </>
           ) : (

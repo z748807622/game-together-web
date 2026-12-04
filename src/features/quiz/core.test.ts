@@ -121,10 +121,10 @@ describe('QuizHost 计分', () => {
     host.pump(now + 5100)
     const nextQid = host.question?.id ?? ''
     // 下一题两人都点错题，800ms 后作废；分数/连对不变。
-    host.toggleInvalid(1, nextQid, true, now + 4000)
-    host.toggleInvalid(2, nextQid, true, now + 4000)
+    host.toggleInvalid(1, nextQid, true, now + 6000)
+    host.toggleInvalid(2, nextQid, true, now + 6000)
     expect(host.invalidPending).toBe(true)
-    host.pump(now + 5000)
+    host.pump(now + 6900)
     reveal = host.reveal
     expect(reveal?.invalid).toBe(true)
     expect(reveal?.scores.find((score) => score.slot === 1)?.score).toBe(210)
@@ -135,9 +135,9 @@ describe('QuizHost 计分', () => {
 describe('QuizHost 3 秒提示', () => {
   it('剩余 3 秒只发一次 quiz.warning', () => {
     const { host, now } = startedHost(1)
-    const first = host.pump(now + 7000)
+    const first = host.pump(now + 7900)
     expect(first.filter((message) => message.t === 'quiz.warning')).toHaveLength(1)
-    const second = host.pump(now + 7001)
+    const second = host.pump(now + 7901)
     expect(second.filter((message) => message.t === 'quiz.warning')).toHaveLength(0)
   })
 })
@@ -179,7 +179,7 @@ describe('QuizHost 五道有效题与快照', () => {
       if (!qid) break
       if (answered === 0) {
         // 第一道作废。
-        host.toggleInvalid(1, qid, true, clock + 100)
+        host.toggleInvalid(1, qid, true, clock + 900)
         host.pump(clock + 1000)
       } else {
         host.answer(1, qid, 'A', clock + 1000)
@@ -255,5 +255,133 @@ describe('QuizHost 再来一局', () => {
     const host = new QuizHost(1)
     expect(host.rematch([1], 1000)).toEqual([])
     expect(host.phase).toBe('lobby')
+  })
+})
+
+describe('QuizHost 本局设置', () => {
+  it('设置题数和作答时间会广播并重置准备状态', () => {
+    const host = new QuizHost(1)
+    const now = 1000
+    host.syncOnline([1, 2], now)
+    host.confirmCategory('历史', pool(), [1, 2], now)
+    host.setReady(2, true, [1, 2], now)
+    expect(host.canStart()).toBe(true)
+
+    const messages = host.setSettings(7, 20_000, [1, 2], now)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toMatchObject({
+      t: 'quiz.ready_state',
+      totalQuestions: 7,
+      durationMs: 20_000,
+      allReady: false,
+    })
+    expect(host.total).toBe(7)
+    expect(host.durationMs).toBe(20_000)
+    expect(host.ready.has(2)).toBe(false)
+    expect(host.canStart()).toBe(false)
+
+    host.setReady(2, true, [1, 2], now)
+    expect(host.canStart()).toBe(true)
+    const start = host.start(now)
+    expect(start[0]).toMatchObject({ t: 'quiz.start', totalQuestions: 7 })
+    const question = start.find((message) => message.t === 'quiz.question')
+    if (!question || question.t !== 'quiz.question') throw new Error('question message missing')
+    expect(question.durationMs).toBe(20_000)
+    expect(question.optionsInMs).toBe(800)
+  })
+
+  it('拒绝越界的题目数量和时间', () => {
+    const host = new QuizHost(1)
+    const now = 1000
+    host.syncOnline([1], now)
+    for (const [count, duration] of [
+      [4, 10_000],
+      [11, 10_000],
+      [5, 9_000],
+      [5, 31_000],
+      [5, 10_500],
+    ]) {
+      expect(host.setSettings(count, duration, [1], now)).toEqual([])
+    }
+    expect(host.total).toBe(5)
+    expect(host.durationMs).toBe(10_000)
+
+    expect(host.setSettings(10, 30_000, [1], now)).toHaveLength(1)
+    expect(host.total).toBe(10)
+    expect(host.durationMs).toBe(30_000)
+  })
+
+  it('serialize/restore 保留本局设置', () => {
+    const host = new QuizHost(1)
+    const now = 1000
+    host.syncOnline([1], now)
+    host.setSettings(8, 25_000, [1], now)
+    const restored = QuizHost.restore(host.serialize())
+    expect(restored.total).toBe(8)
+    expect(restored.durationMs).toBe(25_000)
+  })
+
+  it('设置跨再来一局保留', () => {
+    const host = new QuizHost(1)
+    const now = 1000
+    host.syncOnline([1], now)
+    host.setSettings(7, 20_000, [1], now)
+    host.confirmCategory('历史', pool(), [1], now)
+    host.start(now)
+
+    let clock = now
+    for (let round = 0; round < 7; round++) {
+      const qid = host.question?.id ?? ''
+      host.answer(1, qid, 'A', clock + 1000)
+      host.pump(clock + 5000)
+      clock += 5000
+    }
+    expect(host.phase).toBe('result')
+    expect(host.validAnswered).toBe(7)
+
+    host.rematch([1], clock)
+    expect(host.total).toBe(7)
+    expect(host.durationMs).toBe(20_000)
+  })
+})
+
+describe('QuizHost 800ms 选项延迟', () => {
+  it('选项出现前拒绝答题和错题，快照给出剩余准备时间', () => {
+    const { host, now, qid } = startedHost(1)
+    expect(host.optionsAt).toBe(now + 800)
+
+    const early = host.answer(1, qid, 'A', now + 100)
+    expect(early[0]).toMatchObject({ t: 'quiz.reject', code: 'too_early' })
+    const earlyInvalid = host.toggleInvalid(1, qid, true, now + 100)
+    expect(earlyInvalid[0]).toMatchObject({ t: 'quiz.reject', code: 'too_early' })
+
+    const state = host.snapshot(now + 100)
+    expect(state.optionsInMs).toBe(700)
+    expect(state.remainingMs).toBe(10_700)
+
+    const opened = host.answer(1, qid, 'A', now + 900)
+    expect(opened.some((message) => message.t === 'quiz.reveal')).toBe(true)
+  })
+
+  it('serialize/restore 保留选项出现时间', () => {
+    const { host, now } = startedHost(1)
+    const restored = QuizHost.restore(host.serialize())
+    expect(restored.optionsAt).toBe(now + 800)
+  })
+
+  it('选项延迟不计入作答时间', () => {
+    const host = new QuizHost(1)
+    const now = 1000
+    host.syncOnline([1], now)
+    host.confirmCategory('历史', pool(), [1], now)
+    const start = host.start(now)
+    const question = start.find((message) => message.t === 'quiz.question')
+    if (!question || question.t !== 'quiz.question') throw new Error('question message missing')
+    expect(question.optionsInMs).toBe(800)
+
+    expect(host.deadlineAt).toBe(now + 800 + 10_000)
+    host.answer(1, question.qid, 'A', now + 1800)
+    const reveal = host.reveal
+    expect(reveal?.scores.find((score) => score.slot === 1)?.score).toBe(220)
   })
 })

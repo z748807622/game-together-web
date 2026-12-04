@@ -33,19 +33,9 @@ export function QuizEntry({ status, lastError, initialCode, onCreate, onJoin, on
 
   return (
     <div className="quiz-entry">
-      <section className="quiz-intro">
-        <p className="quiz-eyebrow">LIVE QUIZ · 5 ROUNDS</p>
-        <h1>知识抢答</h1>
-        <p>
-          房主选一个分类，所有人准备后开始。每题 10 秒、四个选项，答得越快分越高；
-          五道有效题后见分晓。
-        </p>
-        <div className="quiz-intro-tags">
-          <span>实时排名</span>
-          <span>连对加分</span>
-          <span>错题重出</span>
-        </div>
-      </section>
+      <header className="quiz-entry-head">
+        <h1>知识问答</h1>
+      </header>
 
       <section className="quiz-entry-panel">
         <div className="quiz-entry-status">

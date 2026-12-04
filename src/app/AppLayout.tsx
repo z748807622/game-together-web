@@ -1,5 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom'
 
+import { GAMES } from '@/features/games/catalog'
+
 function navClass({ isActive }: { isActive: boolean }): string {
   return isActive ? 'nav-link active' : 'nav-link'
 }
@@ -18,12 +20,16 @@ export function AppLayout() {
           <NavLink to="/" end className={navClass}>
             首页
           </NavLink>
-          <NavLink to="/quiz" className={navClass}>
-            知识抢答
-          </NavLink>
-          <NavLink to="/connect" className={navClass}>
-            连接调试
-          </NavLink>
+          {GAMES.map((game) => (
+            <NavLink
+              to={game.path}
+              className={navClass}
+              reloadDocument={game.external}
+              key={game.id}
+            >
+              {game.name}
+            </NavLink>
+          ))}
         </nav>
       </header>
 
@@ -32,8 +38,16 @@ export function AppLayout() {
       </main>
 
       <footer className="app-footer">
-        <span>房间中继协议 v2</span>
-        <span>WebSocket · 同源 /ws</span>
+        <span>Game Together · 房间制多人游戏</span>
+        <a
+          className="beian-link"
+          href="https://beian.miit.gov.cn"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          浙ICP备2026107156号-1
+        </a>
+        <span>和朋友一起，随时开局</span>
       </footer>
     </div>
   )

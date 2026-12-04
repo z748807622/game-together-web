@@ -60,4 +60,61 @@ describe('quiz 消息解析', () => {
     expect(isOptionId('E')).toBe(false)
     expect(isOptionId(null)).toBe(false)
   })
+
+  it('解析本局设置和选项延迟字段', () => {
+    const ready = parseQuizMessage(
+      utf8(
+        JSON.stringify({
+          v: 1,
+          t: 'quiz.ready_state',
+          lobbyRev: 2,
+          category: '历史',
+          totalQuestions: 7,
+          durationMs: 20000,
+          eligible: [1, 2],
+          ready: [1],
+          allReady: false,
+        }),
+      ),
+    )
+    expect(ready).toMatchObject({ totalQuestions: 7, durationMs: 20000 })
+
+    const question = parseQuizMessage(
+      utf8(
+        JSON.stringify({
+          v: 1,
+          t: 'quiz.question',
+          gameId: 'g1',
+          qid: 'q1',
+          index: 1,
+          total: 7,
+          category: '历史',
+          prompt: '题干',
+          options: [
+            { id: 'A', text: 'A' },
+            { id: 'B', text: 'B' },
+            { id: 'C', text: 'C' },
+            { id: 'D', text: 'D' },
+          ],
+          durationMs: 20000,
+          optionsInMs: 800,
+          eligible: [1, 2],
+        }),
+      ),
+    )
+    expect(question).toMatchObject({ optionsInMs: 800 })
+
+    const state = parseQuizMessage(
+      utf8(
+        JSON.stringify({
+          v: 1,
+          t: 'quiz.state',
+          phase: 'question',
+          optionsInMs: 500,
+          remainingMs: 12000,
+        }),
+      ),
+    )
+    expect(state).toMatchObject({ optionsInMs: 500 })
+  })
 })

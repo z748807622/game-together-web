@@ -50,21 +50,25 @@ export function QuizGame({
 
   useEffect(() => {
     if (view.phase !== 'question' && view.phase !== 'reveal') return
-    const timer = window.setInterval(() => setNow(Date.now()), 100)
+    const tick = () => setNow(Date.now())
+    tick()
+    const timer = window.setInterval(tick, 100)
     return () => window.clearInterval(timer)
-  }, [view.phase, view.deadlineAt, view.nextAt])
+  }, [view.phase, view.optionsAt, view.deadlineAt, view.nextAt])
 
-  const clock =
-    now || (view.phase === 'reveal' ? view.nextAt - 3000 : view.deadlineAt - view.durationMs)
+  const clock = now || (view.phase === 'reveal' ? view.nextAt - 3000 : Math.max(0, view.optionsAt))
+  const optionsReady = view.phase !== 'question' || now >= view.optionsAt
 
   const names = new Map(members.map((member) => [member.slot, member.name]))
-  const remainingMs = view.phase === 'question' ? Math.max(0, view.deadlineAt - clock) : 0
+  const remainingMs =
+    view.phase === 'question' ? Math.max(0, view.deadlineAt - Math.max(clock, view.optionsAt)) : 0
   const ratio = view.durationMs > 0 ? Math.min(1, remainingMs / view.durationMs) : 0
   const seconds = formatRemaining(remainingMs)
   const urgent = remainingMs <= 3000
   const myAnswer = view.reveal?.answers.find((answer) => answer.slot === mySlot)?.choice ?? null
   const answeredByMe = view.answered.includes(mySlot)
-  const canAnswer = view.phase === 'question' && !view.spectator && !answeredByMe && !pendingChoice
+  const canAnswer =
+    view.phase === 'question' && optionsReady && !view.spectator && !answeredByMe && !pendingChoice
   const invalidSelected = view.invalid.includes(mySlot) || pendingInvalid
   const invalidCount = view.invalid.length
   const eligibleCount = view.eligible.length
@@ -119,7 +123,9 @@ export function QuizGame({
 
         <div className={`quiz-timer${view.warning || urgent ? ' is-warning' : ''}`}>
           <div className="quiz-timer-head">
-            <span>{view.phase === 'reveal' ? '已公布' : '作答倒计时'}</span>
+            <span>
+              {view.phase === 'reveal' ? '已公布' : optionsReady ? '作答倒计时' : '准备选项'}
+            </span>
             <strong>{view.phase === 'reveal' ? '—' : `${seconds}s`}</strong>
           </div>
           <div className="quiz-timer-track" aria-hidden="true">
@@ -181,67 +187,87 @@ export function QuizGame({
           </div>
           <h1 className="quiz-question-text">{view.question.prompt}</h1>
 
-          <div className="quiz-options" role="group" aria-label="选项">
-            {view.question.options.map((option, optionIndex) => {
-              const showSelected =
-                view.phase === 'question' ? pendingChoice === option.id : myAnswer === option.id
-              const correct = view.reveal?.answer === option.id
-              const wrong = view.reveal != null && myAnswer === option.id && !correct
-              const dim = view.reveal != null && !correct && !wrong
-              const tags = optionTags(option.id)
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  className={`quiz-option${showSelected ? ' is-selected' : ''}${correct ? ' is-correct' : ''}${wrong ? ' is-wrong' : ''}${dim ? ' is-dim' : ''}`}
-                  disabled={!canAnswer}
-                  aria-pressed={showSelected}
-                  onClick={() => onAnswer(option.id)}
-                  style={
-                    view.phase === 'question'
-                      ? { animationDelay: `${optionIndex * 35}ms` }
-                      : undefined
-                  }
-                >
-                  <span className="quiz-option-letter">{option.id}</span>
-                  <span className="quiz-option-text">{option.text}</span>
-                  {correct && <span className="quiz-option-verdict">✓ 正确答案</span>}
-                  {wrong && <span className="quiz-option-verdict">✕ 你的选择</span>}
-                  {showSelected && !view.reveal && (
-                    <span className="quiz-option-verdict">已选择</span>
-                  )}
-                  {tags.length > 0 && (
-                    <span className="quiz-option-tags">
-                      {tags.map((tag) => (
-                        <span
-                          key={tag.slot}
-                          className={`quiz-option-tag${tag.self ? ' is-self' : ''}${tag.correct ? ' is-correct' : ''}`}
-                        >
-                          {tag.name}
-                          {tag.self && ' · 我'}
-                        </span>
-                      ))}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
+          {!optionsReady ? (
+            <div className="quiz-options quiz-options-waiting" aria-busy="true">
+              {[0, 1, 2, 3].map((index) => (
+                <div className="quiz-option-placeholder" key={index} aria-hidden="true">
+                  <span className="quiz-option-letter">{String.fromCharCode(65 + index)}</span>
+                  <span className="quiz-option-placeholder-bar" />
+                </div>
+              ))}
+              <p className="quiz-options-waiting-text" role="status">
+                选项准备中…
+              </p>
+            </div>
+          ) : (
+            <div className="quiz-options" role="group" aria-label="选项">
+              {view.question.options.map((option, optionIndex) => {
+                const showSelected =
+                  view.phase === 'question' ? pendingChoice === option.id : myAnswer === option.id
+                const correct = view.reveal?.answer === option.id
+                const wrong = view.reveal != null && myAnswer === option.id && !correct
+                const dim = view.reveal != null && !correct && !wrong
+                const tags = optionTags(option.id)
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={`quiz-option${showSelected ? ' is-selected' : ''}${correct ? ' is-correct' : ''}${wrong ? ' is-wrong' : ''}${dim ? ' is-dim' : ''}`}
+                    disabled={!canAnswer}
+                    aria-pressed={showSelected}
+                    onClick={() => onAnswer(option.id)}
+                    style={
+                      view.phase === 'question'
+                        ? { animationDelay: `${optionIndex * 35}ms` }
+                        : undefined
+                    }
+                  >
+                    <span className="quiz-option-letter">{option.id}</span>
+                    <span className="quiz-option-text">{option.text}</span>
+                    {correct && <span className="quiz-option-verdict">✓ 正确答案</span>}
+                    {wrong && <span className="quiz-option-verdict">✕ 你的选择</span>}
+                    {showSelected && !view.reveal && (
+                      <span className="quiz-option-verdict">已选择</span>
+                    )}
+                    {tags.length > 0 && (
+                      <span className="quiz-option-tags">
+                        {tags.map((tag) => (
+                          <span
+                            key={tag.slot}
+                            className={`quiz-option-tag${tag.self ? ' is-self' : ''}${tag.correct ? ' is-correct' : ''}`}
+                          >
+                            {tag.name}
+                            {tag.self && ' · 我'}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          )}
 
           <button
             type="button"
             className={`quiz-invalid-button${invalidSelected ? ' is-selected' : ''}`}
             disabled={
-              view.phase !== 'question' || view.spectator || answeredByMe || !!pendingChoice
+              view.phase !== 'question' ||
+              !optionsReady ||
+              view.spectator ||
+              answeredByMe ||
+              !!pendingChoice
             }
             onClick={onInvalid}
           >
             <span aria-hidden="true">⚑</span>
-            {view.invalidPending
-              ? '全员已标记错题，即将换题…'
-              : invalidSelected
-                ? '已标记错题，点击取消'
-                : `这题有问题（${invalidCount}/${eligibleCount}）`}
+            {!optionsReady
+              ? '选项准备中…'
+              : view.invalidPending
+                ? '全员已标记错题，即将换题…'
+                : invalidSelected
+                  ? '已标记错题，点击取消'
+                  : `这题有问题（${invalidCount}/${eligibleCount}）`}
           </button>
         </div>
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { createMockView, mockMembers } from '@/features/quiz/fixtures'
@@ -26,7 +26,7 @@ export function QuizMock({ initialStage }: { initialStage: string }) {
   const [pendingChoice, setPendingChoice] = useState<OptionId | null>(null)
   const [pendingInvalid, setPendingInvalid] = useState(false)
 
-  const view = createMockView(stage)
+  const view = useMemo(() => createMockView(stage), [stage])
   const isHost = stage === 'lobby'
   const mySlot = isHost ? 1 : 2
 
@@ -84,6 +84,7 @@ export function QuizMock({ initialStage }: { initialStage: string }) {
           categoryError={null}
           starting={false}
           onConfirmCategory={() => {}}
+          onUpdateSettings={() => {}}
           onStart={() => {}}
           onReady={() => {}}
         />
@@ -101,6 +102,7 @@ export function QuizMock({ initialStage }: { initialStage: string }) {
           categoryError={null}
           starting={false}
           onConfirmCategory={() => {}}
+          onUpdateSettings={() => {}}
           onStart={() => {}}
           onReady={() => {}}
         />

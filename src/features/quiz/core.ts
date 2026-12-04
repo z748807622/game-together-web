@@ -12,8 +12,13 @@ import type {
 } from './types'
 
 const OPTION_IDS: OptionId[] = ['A', 'B', 'C', 'D']
-const TOTAL_QUESTIONS = 5
-const QUESTION_MS = 10_000
+const DEFAULT_TOTAL_QUESTIONS = 5
+const MIN_TOTAL_QUESTIONS = 5
+const MAX_TOTAL_QUESTIONS = 10
+const DEFAULT_QUESTION_MS = 10_000
+const MIN_QUESTION_MS = 10_000
+const MAX_QUESTION_MS = 30_000
+const OPTIONS_DELAY_MS = 800
 const WARNING_AT_MS = 3_000
 const INVALID_GRACE_MS = 800
 const NEXT_MS = 3_000
@@ -29,6 +34,7 @@ export interface QuizViewState {
   index: number
   total: number
   question: PublicQuestion | null
+  optionsAt: number
   deadlineAt: number
   nextAt: number
   durationMs: number
@@ -43,6 +49,17 @@ export interface QuizViewState {
   notice: string | null
 }
 
+function clampTotalQuestions(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_TOTAL_QUESTIONS
+  return Math.min(MAX_TOTAL_QUESTIONS, Math.max(MIN_TOTAL_QUESTIONS, Math.round(value)))
+}
+
+function clampQuestionMs(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_QUESTION_MS
+  const rounded = Math.round(value / 1000) * 1000
+  return Math.min(MAX_QUESTION_MS, Math.max(MIN_QUESTION_MS, rounded))
+}
+
 export function createQuizView(): QuizViewState {
   return {
     phase: 'lobby',
@@ -53,11 +70,12 @@ export function createQuizView(): QuizViewState {
     allReady: false,
     gameId: null,
     index: 0,
-    total: TOTAL_QUESTIONS,
+    total: DEFAULT_TOTAL_QUESTIONS,
     question: null,
+    optionsAt: 0,
     deadlineAt: 0,
     nextAt: 0,
-    durationMs: QUESTION_MS,
+    durationMs: DEFAULT_QUESTION_MS,
     warning: false,
     answered: [],
     invalid: [],
@@ -88,6 +106,8 @@ export function applyQuizMessage(
         ...createQuizView(),
         lobbyRev: message.lobbyRev,
         category: message.category,
+        total: view.total,
+        durationMs: view.durationMs,
         notice: view.notice,
       }
     case 'quiz.ready_state':
@@ -96,9 +116,12 @@ export function applyQuizMessage(
         phase: 'lobby',
         lobbyRev: message.lobbyRev,
         category: message.category,
+        total: message.totalQuestions ?? view.total,
+        durationMs: message.durationMs ?? view.durationMs,
         ready: message.ready,
         eligible: message.eligible,
         allReady: message.allReady,
+        optionsAt: 0,
       }
     case 'quiz.start':
       return {
@@ -110,6 +133,7 @@ export function applyQuizMessage(
         index: 0,
         total: message.totalQuestions,
         question: null,
+        optionsAt: 0,
         reveal: null,
         leaderboard: [],
         answered: [],
@@ -133,7 +157,8 @@ export function applyQuizMessage(
           prompt: message.prompt,
           options: message.options,
         },
-        deadlineAt: now + message.durationMs,
+        optionsAt: now + (message.optionsInMs ?? 0),
+        deadlineAt: now + (message.optionsInMs ?? 0) + message.durationMs,
         nextAt: 0,
         durationMs: message.durationMs,
         warning: false,
@@ -184,6 +209,7 @@ export function applyQuizMessage(
         invalid: message.invalidVotes,
         invalidPending: false,
         warning: false,
+        optionsAt: 0,
         nextAt: now + message.nextInMs,
         spectator: false,
       }
@@ -199,6 +225,7 @@ export function applyQuizMessage(
         leaderboard: message.leaderboard,
         scores: message.leaderboard,
         question: null,
+        optionsAt: 0,
         reveal: null,
         invalidPending: false,
         warning: false,
@@ -233,9 +260,13 @@ function applyStateMessage(
     allReady: message.allReady ?? false,
     gameId: message.gameId ?? view.gameId,
     index: message.index ?? 0,
-    total: message.total ?? TOTAL_QUESTIONS,
+    total: message.total ?? DEFAULT_TOTAL_QUESTIONS,
     question: message.question ?? null,
-    durationMs: message.durationMs ?? QUESTION_MS,
+    durationMs: message.durationMs ?? DEFAULT_QUESTION_MS,
+    optionsAt:
+      message.phase === 'question' && message.remainingMs != null
+        ? now + (message.optionsInMs ?? 0)
+        : 0,
     deadlineAt:
       message.phase === 'question' && message.remainingMs != null ? now + message.remainingMs : 0,
     nextAt:
@@ -276,6 +307,8 @@ function rejectText(code: string): string {
       return '题目已经切换'
     case 'not_running':
       return '当前没有进行中的题目'
+    case 'too_early':
+      return '选项还没出现，请稍等'
     default:
       return '提交未生效，请稍后再试'
   }
@@ -306,6 +339,7 @@ export interface HostSnapshot {
   invalid: number[]
   invalidPending: boolean
   invalidPendingAt: number
+  optionsAt: number
   deadlineAt: number
   durationMs: number
   warningAt: number
@@ -328,7 +362,7 @@ export class QuizHost {
   participants = new Set<number>()
   scores = new Map<number, PlayerScore>()
   index = 0
-  total = TOTAL_QUESTIONS
+  total = DEFAULT_TOTAL_QUESTIONS
   validAnswered = 0
   question: Question | null = null
   questionEligible = new Set<number>()
@@ -337,8 +371,9 @@ export class QuizHost {
   invalid = new Set<number>()
   invalidPending = false
   invalidPendingAt = 0
+  optionsAt = 0
   deadlineAt = 0
-  durationMs = QUESTION_MS
+  durationMs = DEFAULT_QUESTION_MS
   warningAt = 0
   warningSent = false
   reveal: QuizRevealPayload | null = null
@@ -409,7 +444,7 @@ export class QuizHost {
   ): QuizServerMessage[] {
     if (this.phase === 'question' || this.phase === 'reveal') return []
     const trimmed = category.trim()
-    if (!trimmed || pool.length < TOTAL_QUESTIONS) return []
+    if (!trimmed || pool.length < this.total) return []
 
     this.category = trimmed
     this.pool = pool.map((question) => ({
@@ -448,11 +483,33 @@ export class QuizHost {
     return [this.readyState()]
   }
 
+  setSettings(
+    totalQuestions: number,
+    durationMs: number,
+    onlineSlots: number[],
+    _now: number,
+  ): QuizServerMessage[] {
+    if (this.phase !== 'lobby') return []
+    if (!Number.isInteger(totalQuestions) || totalQuestions < MIN_TOTAL_QUESTIONS) return []
+    if (totalQuestions > MAX_TOTAL_QUESTIONS) return []
+    if (!Number.isInteger(durationMs) || durationMs % 1000 !== 0) return []
+    if (durationMs < MIN_QUESTION_MS || durationMs > MAX_QUESTION_MS) return []
+    if (this.total === totalQuestions && this.durationMs === durationMs) return []
+
+    this.total = totalQuestions
+    this.durationMs = durationMs
+    this.lobbyRev += 1
+    this.ready = new Set([this.hostSlot])
+    this.online = new Set(onlineSlots.filter((slot) => slot > 0))
+    this.online.add(this.hostSlot)
+    return [this.readyState()]
+  }
+
   canStart(): boolean {
     return (
       this.phase === 'lobby' &&
       !!this.category &&
-      this.pool.length >= TOTAL_QUESTIONS &&
+      this.pool.length >= this.total &&
       this.readyStateValue()
     )
   }
@@ -476,7 +533,7 @@ export class QuizHost {
       gameId: this.gameId,
       lobbyRev: this.lobbyRev,
       category: this.category ?? '',
-      totalQuestions: TOTAL_QUESTIONS,
+      totalQuestions: this.total,
       scores: this.scoreList(),
     })
     const question = this.startQuestion(now)
@@ -488,6 +545,7 @@ export class QuizHost {
     if (this.question.id !== qid) return [this.reject(qid, 'stale', slot)]
     if (!this.questionEligible.has(slot)) return [this.reject(qid, 'spectator', slot)]
     if (this.answers.has(slot)) return [this.reject(qid, 'duplicate', slot)]
+    if (now < this.optionsAt) return [this.reject(qid, 'too_early', slot)]
     if (now > this.deadlineAt) return [this.reject(qid, 'too_late', slot)]
     if (!OPTION_IDS.includes(choice)) return [this.reject(qid, 'bad_choice', slot)]
 
@@ -508,6 +566,7 @@ export class QuizHost {
     if (this.question.id !== qid) return [this.reject(qid, 'stale', slot)]
     if (!this.questionEligible.has(slot)) return [this.reject(qid, 'spectator', slot)]
     if (this.answers.has(slot)) return [this.reject(qid, 'answered', slot)]
+    if (now < this.optionsAt) return [this.reject(qid, 'too_early', slot)]
     if (now > this.deadlineAt) return [this.reject(qid, 'too_late', slot)]
 
     if (on) this.invalid.add(slot)
@@ -575,7 +634,7 @@ export class QuizHost {
     }
 
     if (this.phase === 'reveal' && now >= this.nextAt) {
-      if (this.validAnswered >= TOTAL_QUESTIONS) {
+      if (this.validAnswered >= this.total) {
         out.push(...this.finish())
         return out
       }
@@ -595,6 +654,8 @@ export class QuizHost {
       ready: sorted(this.ready),
       eligible: sorted(this.online),
       allReady: this.readyStateValue(),
+      total: this.total,
+      durationMs: this.durationMs,
     }
     if (this.phase === 'lobby') return base
 
@@ -606,6 +667,7 @@ export class QuizHost {
     if (this.question) {
       base.question = publicQuestion(this.question)
       base.durationMs = this.durationMs
+      base.optionsInMs = Math.max(0, this.optionsAt - now)
       base.remainingMs = Math.max(0, this.deadlineAt - now)
       base.answered = sorted(new Set(this.answers.keys()))
       base.invalid = sorted(this.invalid)
@@ -650,6 +712,7 @@ export class QuizHost {
       invalid: sorted(this.invalid),
       invalidPending: this.invalidPending,
       invalidPendingAt: this.invalidPendingAt,
+      optionsAt: this.optionsAt,
       deadlineAt: this.deadlineAt,
       durationMs: this.durationMs,
       warningAt: this.warningAt,
@@ -673,7 +736,8 @@ export class QuizHost {
     host.participants = new Set(snapshot.participants ?? [])
     host.scores = new Map((snapshot.scores ?? []).map((score) => [score.slot, score]))
     host.index = snapshot.index ?? 0
-    host.total = snapshot.total ?? TOTAL_QUESTIONS
+    host.total = clampTotalQuestions(snapshot.total ?? DEFAULT_TOTAL_QUESTIONS)
+    host.durationMs = clampQuestionMs(snapshot.durationMs ?? DEFAULT_QUESTION_MS)
     host.validAnswered = snapshot.validAnswered ?? 0
     host.question = host.pool.find((question) => question.id === snapshot.questionId) ?? null
     host.questionEligible = new Set(snapshot.questionEligible ?? [])
@@ -688,7 +752,7 @@ export class QuizHost {
     host.invalidPending = snapshot.invalidPending ?? false
     host.invalidPendingAt = snapshot.invalidPendingAt ?? 0
     host.deadlineAt = snapshot.deadlineAt ?? 0
-    host.durationMs = snapshot.durationMs ?? QUESTION_MS
+    host.optionsAt = snapshot.optionsAt ?? Math.max(0, host.deadlineAt - host.durationMs)
     host.warningAt = snapshot.warningAt ?? 0
     host.warningSent = snapshot.warningSent ?? false
     host.reveal = snapshot.reveal ?? null
@@ -711,6 +775,7 @@ export class QuizHost {
     this.invalid.clear()
     this.invalidPending = false
     this.invalidPendingAt = 0
+    this.optionsAt = 0
     this.deadlineAt = 0
     this.warningAt = 0
     this.warningSent = false
@@ -735,7 +800,8 @@ export class QuizHost {
     this.invalid.clear()
     this.invalidPending = false
     this.invalidPendingAt = 0
-    this.deadlineAt = now + this.durationMs
+    this.optionsAt = now + OPTIONS_DELAY_MS
+    this.deadlineAt = this.optionsAt + this.durationMs
     this.warningAt = this.deadlineAt - WARNING_AT_MS
     this.warningSent = false
     this.reveal = null
@@ -791,6 +857,7 @@ export class QuizHost {
     this.invalidPending = false
     this.invalidPendingAt = 0
     this.nextAt = now + NEXT_MS
+    this.optionsAt = 0
     this.reveal = {
       gameId: this.gameId ?? '',
       qid: this.question.id,
@@ -810,6 +877,7 @@ export class QuizHost {
     this.phase = 'result'
     this.leaderboard = this.scoreList()
     this.reveal = null
+    this.optionsAt = 0
     this.nextAt = 0
     return [
       message('quiz.end', {
@@ -859,6 +927,8 @@ export class QuizHost {
     return message('quiz.ready_state', {
       lobbyRev: this.lobbyRev,
       category: this.category,
+      totalQuestions: this.total,
+      durationMs: this.durationMs,
       eligible: sorted(this.online),
       ready: sorted(this.ready),
       allReady: this.readyStateValue(),
@@ -884,6 +954,7 @@ export class QuizHost {
       prompt: this.question.prompt,
       options: this.question.options,
       durationMs: this.durationMs,
+      optionsInMs: OPTIONS_DELAY_MS,
       eligible: sorted(this.questionEligible),
       scores: this.scoreList(),
     }) as QuizQuestionMessage

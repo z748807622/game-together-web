@@ -60,6 +60,8 @@ export interface QuizReadyStateMessage extends MessageBase {
   t: 'quiz.ready_state'
   lobbyRev: number
   category: string | null
+  totalQuestions?: number
+  durationMs?: number
   eligible: number[]
   ready: number[]
   allReady: boolean
@@ -84,6 +86,7 @@ export interface QuizQuestionMessage extends MessageBase {
   prompt: string
   options: QuizOption[]
   durationMs: number
+  optionsInMs?: number
   eligible: number[]
   scores?: PlayerScore[]
 }
@@ -155,6 +158,7 @@ export interface QuizStateMessage extends MessageBase {
   total?: number
   question?: PublicQuestion
   durationMs?: number
+  optionsInMs?: number
   remainingMs?: number
   answered?: number[]
   invalid?: number[]
