@@ -199,7 +199,6 @@ cd ../game-together-server
 make build
 ./bin/relay \
   -addr 127.0.0.1:8080 \
-  -serve-web=false \
   -trusted-proxies 127.0.0.1/32
 ```
 
