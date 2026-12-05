@@ -128,6 +128,22 @@ export interface QuizAnswerView {
   correct: boolean
 }
 
+/** 结算页回顾：单题的完整信息 + 本局作答明细。 */
+export interface QuizQuestionReview {
+  /** 本局第几题（1 起，含作废题，按出题顺序）。 */
+  index: number
+  qid: string
+  category: string
+  prompt: string
+  options: QuizOption[]
+  answer: OptionId
+  explain: string
+  invalid: boolean
+  answers: QuizAnswerView[]
+  invalidVotes: number[]
+  eligible: number[]
+}
+
 export interface QuizRevealPayload {
   gameId: string
   qid: string
@@ -143,6 +159,13 @@ export interface QuizRevealPayload {
 
 export interface QuizRevealMessage extends MessageBase, QuizRevealPayload {
   t: 'quiz.reveal'
+}
+
+/** 结算回顾分片：一局结束后按帧大小分多条下发。 */
+export interface QuizReviewMessage extends MessageBase {
+  t: 'quiz.review'
+  gameId: string
+  reviews: QuizQuestionReview[]
 }
 
 export interface QuizStateMessage extends MessageBase {
@@ -202,6 +225,7 @@ export type QuizClientMessage =
   | QuizProgressMessage
   | QuizWarningMessage
   | QuizRevealMessage
+  | QuizReviewMessage
   | QuizStateMessage
   | QuizEndMessage
   | QuizRejectMessage
@@ -220,6 +244,7 @@ export type QuizServerMessage =
   | QuizProgressMessage
   | QuizWarningMessage
   | QuizRevealMessage
+  | QuizReviewMessage
   | QuizStateMessage
   | QuizEndMessage
   | QuizRejectMessage

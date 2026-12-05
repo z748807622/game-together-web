@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { QuizHost } from './core'
-import type { Question } from './types'
+import { applyQuizMessage, createQuizView, QuizHost } from './core'
+import type { Question, QuizQuestionReview } from './types'
 
 function question(index: number, answer: 'A' | 'B' = 'A'): Question {
   return {
@@ -45,6 +45,47 @@ function startedHost(players = 2): { host: QuizHost; now: number; qid: string } 
     )
   host.start(now)
   return { host, now, qid: host.question?.id ?? '' }
+}
+
+function reviewEntry(index: number, explain = `解析 ${index}`): QuizQuestionReview {
+  return {
+    index,
+    qid: `review-${index}`,
+    category: '历史',
+    prompt: `第 ${index} 题`,
+    options: [
+      { id: 'A', text: 'A' },
+      { id: 'B', text: 'B' },
+      { id: 'C', text: 'C' },
+      { id: 'D', text: 'D' },
+    ],
+    answer: 'A',
+    explain,
+    invalid: false,
+    answers: [{ slot: 1, choice: 'A', correct: true }],
+    invalidVotes: [],
+    eligible: [1],
+  }
+}
+
+/** 打完一整局（每人答 5 题），收集房主发出的全部消息。 */
+function playFullGame(players = 2): {
+  host: QuizHost
+  messages: ReturnType<QuizHost['pump']>
+  now: number
+} {
+  const { host, now } = startedHost(players)
+  const messages: ReturnType<QuizHost['pump']> = []
+  let clock = now
+  for (let round = 0; round < 5; round++) {
+    const qid = host.question?.id ?? ''
+    for (let slot = 1; slot <= players; slot++) {
+      messages.push(...host.answer(slot, qid, slot === 1 ? 'A' : 'B', clock + 1000))
+    }
+    messages.push(...host.pump(clock + 5000))
+    clock += 5000
+  }
+  return { host, messages, now: clock }
 }
 
 describe('QuizHost 准备与开局', () => {
@@ -383,5 +424,183 @@ describe('QuizHost 800ms 选项延迟', () => {
     host.answer(1, question.qid, 'A', now + 1800)
     const reveal = host.reveal
     expect(reveal?.scores.find((score) => score.slot === 1)?.score).toBe(220)
+  })
+})
+
+describe('QuizHost 结算回顾', () => {
+  it('分片携带每题完整信息与作答明细，且在 quiz.end 之前', () => {
+    const { host, messages } = playFullGame(2)
+    expect(host.phase).toBe('result')
+    expect(host.reviews).toHaveLength(5)
+
+    const reviews = messages.flatMap((message) =>
+      message.t === 'quiz.review' ? message.reviews : [],
+    )
+    expect(reviews).toHaveLength(5)
+    expect(reviews[0]).toMatchObject({
+      index: 1,
+      qid: 'q-1',
+      category: '历史',
+      prompt: '第 1 题',
+      answer: 'A',
+      explain: '解析 1',
+      invalid: false,
+      eligible: [1, 2],
+    })
+    expect(reviews[0].answers).toEqual([
+      { slot: 1, choice: 'A', correct: true },
+      { slot: 2, choice: 'B', correct: false },
+    ])
+
+    const endIndex = messages.findIndex((message) => message.t === 'quiz.end')
+    const lastReviewIndex = messages.map((message) => message.t).lastIndexOf('quiz.review')
+    expect(endIndex).toBeGreaterThan(-1)
+    expect(lastReviewIndex).toBeGreaterThan(-1)
+    expect(lastReviewIndex).toBeLessThan(endIndex)
+    const end = messages[endIndex]
+    if (end.t === 'quiz.end') expect('reviews' in end).toBe(false)
+  })
+
+  it('作废题也进入回顾，且不占有效题数', () => {
+    const { host, now } = startedHost(1)
+    let clock = now
+    const messages: ReturnType<QuizHost['pump']> = []
+    const firstQid = host.question?.id ?? ''
+    messages.push(...host.toggleInvalid(1, firstQid, true, clock + 1000))
+    messages.push(...host.pump(clock + 2000))
+    messages.push(...host.pump(clock + 5100))
+    clock = now + 5100
+
+    for (let round = 0; round < 5; round++) {
+      const qid = host.question?.id ?? ''
+      messages.push(...host.answer(1, qid, 'A', clock + 1000))
+      messages.push(...host.pump(clock + 5000))
+      clock += 5000
+    }
+
+    expect(host.phase).toBe('result')
+    expect(host.validAnswered).toBe(5)
+    expect(host.reviews).toHaveLength(6)
+    expect(host.reviews[0]).toMatchObject({
+      index: 1,
+      qid: firstQid,
+      invalid: true,
+      answers: [],
+      invalidVotes: [1],
+      eligible: [1],
+    })
+    const reviews = messages.flatMap((message) =>
+      message.t === 'quiz.review' ? message.reviews : [],
+    )
+    expect(reviews).toHaveLength(6)
+  })
+
+  it('回顾按 48KB 预算分片且顺序不变', () => {
+    const host = new QuizHost(1)
+    host.phase = 'result'
+    host.gameId = 'g-review'
+    host.reviews = Array.from({ length: 120 }, (_, index) =>
+      reviewEntry(index + 1, `解析 ${'解'.repeat(392)} ${index + 1}`),
+    )
+
+    const outsideResult = new QuizHost(1)
+    expect(outsideResult.reviewMessages()).toEqual([])
+
+    const messages = host.reviewMessages()
+    expect(messages.length).toBeGreaterThan(1)
+    const flat: QuizQuestionReview[] = []
+    for (const message of messages) {
+      expect(message.t).toBe('quiz.review')
+      expect(new TextEncoder().encode(JSON.stringify(message)).length).toBeLessThanOrEqual(
+        48 * 1024,
+      )
+      if (message.t === 'quiz.review') {
+        expect(message.reviews.length).toBeGreaterThan(0)
+        flat.push(...message.reviews)
+      }
+    }
+    expect(flat.map((review) => review.index)).toEqual(
+      Array.from({ length: 120 }, (_, index) => index + 1),
+    )
+  })
+
+  it('serialize/restore 保留结算回顾', () => {
+    const { host, now } = playFullGame(2)
+    const restored = QuizHost.restore(host.serialize())
+    expect(restored.phase).toBe('result')
+    expect(restored.reviews).toHaveLength(5)
+    expect(restored.reviewMessages().length).toBeGreaterThan(0)
+    expect(JSON.stringify(restored.snapshot(now))).not.toContain('"reviews"')
+  })
+
+  it('再来一局清空回顾', () => {
+    const { host } = playFullGame(2)
+    host.rematch([1, 2], 0)
+    expect(host.reviews).toEqual([])
+    expect(host.reviewMessages()).toEqual([])
+  })
+})
+
+describe('结算回顾消息合并', () => {
+  it('分片按 qid 去重合并并按题号排序', () => {
+    let view = applyQuizMessage(
+      { ...createQuizView(), gameId: 'g1', phase: 'reveal' },
+      { v: 1, t: 'quiz.review', gameId: 'g1', reviews: [reviewEntry(2), reviewEntry(1)] },
+      1,
+      0,
+    )
+    expect(view.reviews.map((review) => review.index)).toEqual([1, 2])
+
+    view = applyQuizMessage(
+      view,
+      { v: 1, t: 'quiz.review', gameId: 'g1', reviews: [reviewEntry(1), reviewEntry(3)] },
+      1,
+      0,
+    )
+    expect(view.reviews.map((review) => review.index)).toEqual([1, 2, 3])
+
+    const latest = applyQuizMessage(
+      view,
+      { v: 1, t: 'quiz.review', gameId: 'g2', reviews: [reviewEntry(9)] },
+      1,
+      0,
+    )
+    expect(latest.reviews).toBe(view.reviews)
+  })
+
+  it('quiz.start 清空回顾，quiz.end 保留回顾，lobby 快照清空', () => {
+    let view = applyQuizMessage(
+      createQuizView(),
+      { v: 1, t: 'quiz.review', gameId: 'g1', reviews: [reviewEntry(1)] },
+      1,
+      0,
+    )
+    expect(view.reviews).toHaveLength(1)
+
+    view = applyQuizMessage(
+      view,
+      { v: 1, t: 'quiz.start', gameId: 'g1', lobbyRev: 1, category: '历史', totalQuestions: 5 },
+      1,
+      0,
+    )
+    expect(view.reviews).toEqual([])
+
+    view = applyQuizMessage(
+      view,
+      { v: 1, t: 'quiz.review', gameId: 'g1', reviews: [reviewEntry(1)] },
+      1,
+      0,
+    )
+    view = applyQuizMessage(view, { v: 1, t: 'quiz.end', gameId: 'g1', leaderboard: [] }, 1, 0)
+    expect(view.phase).toBe('result')
+    expect(view.reviews).toHaveLength(1)
+
+    view = applyQuizMessage(
+      view,
+      { v: 1, t: 'quiz.state', phase: 'lobby', gameId: 'g1', leaderboard: [] },
+      1,
+      0,
+    )
+    expect(view.reviews).toEqual([])
   })
 })

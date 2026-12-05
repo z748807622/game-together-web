@@ -15,6 +15,7 @@ const MESSAGE_TYPES = new Set([
   'quiz.progress',
   'quiz.warning',
   'quiz.reveal',
+  'quiz.review',
   'quiz.state',
   'quiz.end',
   'quiz.sync_req',
@@ -119,6 +120,9 @@ export function parseQuizMessage(payload: Uint8Array): QuizMessage | null {
       ) {
         return null
       }
+      break
+    case 'quiz.review':
+      if (!isString(raw.gameId) || !Array.isArray(raw.reviews)) return null
       break
     case 'quiz.state':
       if (!isString(raw.phase)) return null

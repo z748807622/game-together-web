@@ -162,6 +162,16 @@ export function useQuizGame({ room, mySlot, isHost, status }: UseQuizGameInput) 
 
   pumpRef.current = pumpHost
 
+  /** 快照 + 结算回顾分片：非 result 阶段 reviewMessages() 为空。 */
+  const emitSnapshot = useCallback(
+    (now: number) => {
+      const host = hostRef.current
+      if (!host) return
+      emitHost([host.snapshot(now), ...host.reviewMessages()])
+    },
+    [emitHost],
+  )
+
   const clearHost = useCallback(() => {
     clearTimer()
     const key = storageKey()
@@ -215,9 +225,9 @@ export function useQuizGame({ room, mySlot, isHost, status }: UseQuizGameInput) 
     setView(createQuizView())
     const messages = host.syncOnline(onlineSlots(), Date.now())
     emitHost(messages)
-    emitHost([host.snapshot(Date.now())])
+    emitSnapshot(Date.now())
     pumpHost()
-  }, [clearTimer, emitHost, onlineSlots, pumpHost, rememberQuestion, storageKey])
+  }, [clearTimer, emitHost, emitSnapshot, onlineSlots, pumpHost, rememberQuestion, storageKey])
 
   // 进入 host 角色时加载/恢复房主状态。
   useEffect(() => {
@@ -263,12 +273,12 @@ export function useQuizGame({ room, mySlot, isHost, status }: UseQuizGameInput) 
   // 房主定时器：掉线时暂停，恢复后重新调度。
   useEffect(() => {
     if (status === 'connected' && isHost && hostRef.current) {
-      emitHost([hostRef.current.snapshot(Date.now())])
+      emitSnapshot(Date.now())
       scheduleTimer()
     } else {
       clearTimer()
     }
-  }, [status, isHost, emitHost, scheduleTimer, clearTimer])
+  }, [status, isHost, emitSnapshot, scheduleTimer, clearTimer])
 
   // 房主拉分类列表。
   useEffect(() => {
@@ -348,7 +358,7 @@ export function useQuizGame({ room, mySlot, isHost, status }: UseQuizGameInput) 
             pumpHost()
             return
           case 'quiz.sync_req':
-            emitHost([host.snapshot(now)])
+            emitSnapshot(now)
             scheduleTimer()
             return
           default:
@@ -407,7 +417,7 @@ export function useQuizGame({ room, mySlot, isHost, status }: UseQuizGameInput) 
       if (parsed.t === 'quiz.question') rememberQuestion(parsed.qid)
       setView((current) => applyQuizMessage(current, parsed, mySlotRef.current, now))
     },
-    [emitHost, onlineSlots, pumpHost, rememberQuestion, scheduleTimer],
+    [emitHost, emitSnapshot, onlineSlots, pumpHost, rememberQuestion, scheduleTimer],
   )
 
   useEffect(() => {

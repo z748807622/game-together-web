@@ -1,6 +1,11 @@
 import type { MemberView } from '@/features/relay'
 import type { QuizViewState } from '@/features/quiz/core'
-import type { PlayerScore, PublicQuestion, QuizRevealPayload } from '@/features/quiz/types'
+import type {
+  PlayerScore,
+  PublicQuestion,
+  QuizQuestionReview,
+  QuizRevealPayload,
+} from '@/features/quiz/types'
 
 export const mockMembers: MemberView[] = [
   { slot: 1, online: true, name: '阿伟', meta: {} },
@@ -50,6 +55,62 @@ export const mockReveal: QuizRevealPayload = {
   nextInMs: 3000,
 }
 
+export const mockReviews: QuizQuestionReview[] = [
+  {
+    index: 1,
+    qid: 'history-001',
+    category: '历史',
+    prompt: '中国古代四大发明不包括以下哪一项？',
+    options: [
+      { id: 'A', text: '造纸术' },
+      { id: 'B', text: '望远镜' },
+      { id: 'C', text: '指南针' },
+      { id: 'D', text: '火药' },
+    ],
+    answer: 'B',
+    explain: '四大发明是造纸术、印刷术、指南针和火药，望远镜不在其中。',
+    invalid: false,
+    answers: [
+      { slot: 1, choice: 'B', correct: true },
+      { slot: 2, choice: 'B', correct: true },
+      { slot: 3, choice: 'A', correct: false },
+    ],
+    invalidVotes: [],
+    eligible: [1, 2, 3],
+  },
+  {
+    index: 2,
+    qid: mockQuestion.id,
+    category: mockQuestion.category,
+    prompt: mockQuestion.prompt,
+    options: mockQuestion.options,
+    answer: 'A',
+    explain: mockReveal.explain,
+    invalid: false,
+    answers: mockReveal.answers,
+    invalidVotes: [],
+    eligible: [1, 2, 3],
+  },
+  {
+    index: 3,
+    qid: 'history-003',
+    category: '历史',
+    prompt: '《史记》的作者是谁？',
+    options: [
+      { id: 'A', text: '司马迁' },
+      { id: 'B', text: '班固' },
+      { id: 'C', text: '司马光' },
+      { id: 'D', text: '陈寿' },
+    ],
+    answer: 'A',
+    explain: '《史记》由西汉史学家司马迁撰写，是中国第一部纪传体通史。',
+    invalid: true,
+    answers: [],
+    invalidVotes: [1, 2, 3],
+    eligible: [1, 2, 3],
+  },
+]
+
 export function createMockView(stage: string): QuizViewState {
   const now = Date.now()
   const base: QuizViewState = {
@@ -73,6 +134,7 @@ export function createMockView(stage: string): QuizViewState {
     invalidPending: false,
     scores: mockScores,
     reveal: null,
+    reviews: [],
     leaderboard: [],
     spectator: false,
     notice: null,
@@ -140,6 +202,7 @@ export function createMockView(stage: string): QuizViewState {
       phase: 'result',
       question: null,
       reveal: null,
+      reviews: mockReviews,
       leaderboard: [...mockReveal.scores].sort((a, b) => b.score - a.score),
       scores: mockReveal.scores,
     }

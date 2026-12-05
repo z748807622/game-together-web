@@ -2,6 +2,7 @@ import type { MemberView } from '@/features/relay'
 import type { QuizViewState } from '@/features/quiz/core'
 import { AnimatedNumber } from '@/features/quiz/AnimatedNumber'
 import { sortScores } from '@/features/quiz/motion'
+import { reviewPlayers, type ReviewPlayerStatus } from '@/features/quiz/review'
 
 interface Props {
   view: QuizViewState
@@ -14,8 +15,16 @@ interface Props {
 
 const MEDALS = ['🥇', '🥈', '🥉']
 
+const PLAYER_STATUS_LABEL: Record<ReviewPlayerStatus, string> = {
+  correct: '答对',
+  wrong: '答错',
+  blank: '未答',
+  invalid: '错题',
+}
+
 export function QuizResult({ view, members, hostSlot, mySlot, isHost, onRematch }: Props) {
   const names = new Map(members.map((member) => [member.slot, member.name]))
+  const playerName = (slot: number) => names.get(slot) ?? `玩家 ${slot}`
   const leaderboard = sortScores(view.leaderboard.length > 0 ? view.leaderboard : view.scores)
   const winner = leaderboard[0]
   const answerSeconds = Math.round(view.durationMs / 1000)
@@ -93,6 +102,90 @@ export function QuizResult({ view, members, hostSlot, mySlot, isHost, onRematch 
           )}
         </div>
       </section>
+
+      {view.reviews.length > 0 && (
+        <section className="quiz-panel quiz-review-panel">
+          <div className="quiz-panel-head">
+            <h2>题目回顾</h2>
+            <span className="quiz-chip">{view.reviews.length} 题</span>
+          </div>
+
+          <ol className="quiz-review-list">
+            {view.reviews.map((review) => {
+              const players = reviewPlayers(review, mySlot, playerName)
+              return (
+                <li
+                  key={review.qid}
+                  className={`quiz-review-item${review.invalid ? ' is-invalid' : ''}`}
+                >
+                  <div className="quiz-review-head">
+                    <span className="quiz-review-index">第 {review.index} 题</span>
+                    <span className="quiz-chip">{review.category}</span>
+                    {review.invalid && <span className="quiz-chip quiz-chip-danger">作废</span>}
+                  </div>
+
+                  <h3 className="quiz-review-prompt">{review.prompt}</h3>
+
+                  <ul className="quiz-review-options">
+                    {review.options.map((option) => {
+                      const correct = option.id === review.answer
+                      return (
+                        <li
+                          key={option.id}
+                          className={`quiz-review-option${correct ? ' is-answer' : ''}`}
+                        >
+                          <span className="quiz-review-option-letter">{option.id}</span>
+                          <span className="quiz-review-option-text">{option.text}</span>
+                          {correct && (
+                            <span className="quiz-review-option-tag">
+                              {review.invalid ? '参考答案' : '正确答案'}
+                            </span>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+
+                  <p className="quiz-review-answer">
+                    <span className="quiz-review-answer-label">
+                      {review.invalid ? '参考答案' : '正确答案'}
+                    </span>
+                    <strong>{review.answer}</strong>
+                    {review.invalid && (
+                      <span className="quiz-review-void">本题作废，不计入成绩</span>
+                    )}
+                  </p>
+
+                  <p className="quiz-review-explain">
+                    <span className="quiz-review-explain-label">解析</span>
+                    {review.explain}
+                  </p>
+
+                  <div className="quiz-review-players">
+                    <span className="quiz-review-players-label">答题情况</span>
+                    {players.length === 0 ? (
+                      <span className="quiz-hint">没有玩家参与本题。</span>
+                    ) : (
+                      players.map((player) => (
+                        <span
+                          key={player.slot}
+                          className={`quiz-review-player is-${player.status}${player.slot === mySlot ? ' is-self' : ''}`}
+                        >
+                          <span className="quiz-review-player-name">{player.label}</span>
+                          {player.status === 'wrong' && player.choice && (
+                            <span className="quiz-review-player-choice">{player.choice}</span>
+                          )}
+                          <small>{PLAYER_STATUS_LABEL[player.status]}</small>
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </section>
+      )}
     </div>
   )
 }

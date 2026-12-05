@@ -117,4 +117,45 @@ describe('quiz 消息解析', () => {
     )
     expect(state).toMatchObject({ optionsInMs: 500 })
   })
+
+  it('解析结算回顾分片并拒绝坏分片', () => {
+    const chunk = parseQuizMessage(
+      utf8(
+        JSON.stringify({
+          v: 1,
+          t: 'quiz.review',
+          gameId: 'g1',
+          reviews: [
+            {
+              index: 1,
+              qid: 'q1',
+              category: '历史',
+              prompt: '题干',
+              options: [
+                { id: 'A', text: 'A' },
+                { id: 'B', text: 'B' },
+                { id: 'C', text: 'C' },
+                { id: 'D', text: 'D' },
+              ],
+              answer: 'A',
+              explain: '解析',
+              invalid: false,
+              answers: [{ slot: 1, choice: 'A', correct: true }],
+              invalidVotes: [],
+              eligible: [1],
+            },
+          ],
+        }),
+      ),
+    )
+    expect(chunk?.t).toBe('quiz.review')
+    if (chunk?.t === 'quiz.review') expect(chunk.reviews).toHaveLength(1)
+
+    expect(
+      parseQuizMessage(utf8(JSON.stringify({ v: 1, t: 'quiz.review', gameId: 'g1', reviews: {} }))),
+    ).toBeNull()
+    expect(
+      parseQuizMessage(utf8(JSON.stringify({ v: 1, t: 'quiz.review', reviews: [] }))),
+    ).toBeNull()
+  })
 })

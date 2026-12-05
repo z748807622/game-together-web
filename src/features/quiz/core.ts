@@ -6,7 +6,9 @@ import type {
   QuizAnswerView,
   QuizPhase,
   QuizQuestionMessage,
+  QuizQuestionReview,
   QuizRevealPayload,
+  QuizReviewMessage,
   QuizServerMessage,
   QuizStateMessage,
 } from './types'
@@ -22,6 +24,10 @@ const OPTIONS_DELAY_MS = 800
 const WARNING_AT_MS = 3_000
 const INVALID_GRACE_MS = 800
 const NEXT_MS = 3_000
+/** 单条回顾消息的 JSON 字节预算，给 64KB 中继帧留出帧头与目标列表余量。 */
+const REVIEW_CHUNK_BYTES = 48 * 1024
+
+const textEncoder = new TextEncoder()
 
 export interface QuizViewState {
   phase: QuizPhase
@@ -44,6 +50,7 @@ export interface QuizViewState {
   invalidPending: boolean
   scores: PlayerScore[]
   reveal: QuizRevealPayload | null
+  reviews: QuizQuestionReview[]
   leaderboard: PlayerScore[]
   spectator: boolean
   notice: string | null
@@ -82,6 +89,7 @@ export function createQuizView(): QuizViewState {
     invalidPending: false,
     scores: [],
     reveal: null,
+    reviews: [],
     leaderboard: [],
     spectator: false,
     notice: null,
@@ -135,6 +143,7 @@ export function applyQuizMessage(
         question: null,
         optionsAt: 0,
         reveal: null,
+        reviews: [],
         leaderboard: [],
         answered: [],
         invalid: [],
@@ -213,6 +222,9 @@ export function applyQuizMessage(
         nextAt: now + message.nextInMs,
         spectator: false,
       }
+    case 'quiz.review':
+      if (view.gameId && view.gameId !== message.gameId) return view
+      return { ...view, reviews: mergeReviews(view.reviews, message.reviews) }
     case 'quiz.state': {
       const next = applyStateMessage(view, message, mySlot, now)
       return next
@@ -285,10 +297,20 @@ function applyStateMessage(
   if (message.phase === 'lobby') {
     base.question = null
     base.reveal = null
+    base.reviews = []
     base.leaderboard = []
     base.index = 0
   }
   return base
+}
+
+function mergeReviews(
+  current: QuizQuestionReview[],
+  incoming: QuizQuestionReview[],
+): QuizQuestionReview[] {
+  const byQid = new Map(current.map((review) => [review.qid, review]))
+  for (const review of incoming) byQid.set(review.qid, review)
+  return [...byQid.values()].sort((a, b) => a.index - b.index)
 }
 
 function rejectText(code: string): string {
@@ -345,6 +367,7 @@ export interface HostSnapshot {
   warningAt: number
   warningSent: boolean
   reveal: QuizRevealPayload | null
+  reviews: QuizQuestionReview[]
   leaderboard: PlayerScore[]
   nextAt: number
 }
@@ -377,6 +400,7 @@ export class QuizHost {
   warningAt = 0
   warningSent = false
   reveal: QuizRevealPayload | null = null
+  reviews: QuizQuestionReview[] = []
   leaderboard: PlayerScore[] = []
   nextAt = 0
 
@@ -522,6 +546,7 @@ export class QuizHost {
     this.index = 1
     this.leaderboard = []
     this.reveal = null
+    this.reviews = []
     this.participants = new Set([...this.online])
     this.participants.add(this.hostSlot)
     this.scores = new Map()
@@ -718,6 +743,7 @@ export class QuizHost {
       warningAt: this.warningAt,
       warningSent: this.warningSent,
       reveal: this.reveal,
+      reviews: this.reviews,
       leaderboard: this.leaderboard,
       nextAt: this.nextAt,
     }
@@ -756,6 +782,7 @@ export class QuizHost {
     host.warningAt = snapshot.warningAt ?? 0
     host.warningSent = snapshot.warningSent ?? false
     host.reveal = snapshot.reveal ?? null
+    host.reviews = snapshot.reviews ?? []
     host.leaderboard = snapshot.leaderboard ?? []
     host.nextAt = snapshot.nextAt ?? 0
     return host
@@ -780,6 +807,7 @@ export class QuizHost {
     this.warningAt = 0
     this.warningSent = false
     this.reveal = null
+    this.reviews = []
     this.leaderboard = []
     this.nextAt = 0
     this.scores.clear()
@@ -870,7 +898,45 @@ export class QuizHost {
       correctSlots,
       nextInMs: NEXT_MS,
     }
+    this.reviews.push({
+      index: this.reviews.length + 1,
+      qid: this.question.id,
+      category: this.question.category,
+      prompt: this.question.prompt,
+      options: this.question.options.map((option) => ({ ...option })),
+      answer: this.question.answer,
+      explain: this.question.explain,
+      invalid,
+      answers: answerViews,
+      invalidVotes: sorted(this.invalid),
+      eligible: sorted(this.questionEligible),
+    })
     return [this.revealMessage(this.reveal)]
+  }
+
+  /** 结算回顾分片：每条消息控制在帧预算内；仅在 result 阶段返回。 */
+  reviewMessages(): QuizServerMessage[] {
+    if (this.phase !== 'result' || this.reviews.length === 0) return []
+    const gameId = this.gameId ?? ''
+    const baseBytes = byteLength({ v: 1, t: 'quiz.review', gameId, reviews: [] })
+    const out: QuizServerMessage[] = []
+    let chunk: QuizQuestionReview[] = []
+    let bytes = baseBytes
+    const flush = () => {
+      if (chunk.length === 0) return
+      const message: QuizReviewMessage = { v: 1, t: 'quiz.review', gameId, reviews: chunk }
+      out.push(message)
+      chunk = []
+      bytes = baseBytes
+    }
+    for (const review of this.reviews) {
+      const size = byteLength(review) + 1
+      if (chunk.length > 0 && bytes + size > REVIEW_CHUNK_BYTES) flush()
+      chunk.push(review)
+      bytes += size
+    }
+    flush()
+    return out
   }
 
   private finish(reason?: string): QuizServerMessage[] {
@@ -880,6 +946,7 @@ export class QuizHost {
     this.optionsAt = 0
     this.nextAt = 0
     return [
+      ...this.reviewMessages(),
       message('quiz.end', {
         gameId: this.gameId ?? '',
         leaderboard: this.leaderboard,
@@ -1004,6 +1071,10 @@ function zeroScore(slot: number): PlayerScore {
 
 function sorted(values: Iterable<number>): number[] {
   return [...values].sort((a, b) => a - b)
+}
+
+function byteLength(value: unknown): number {
+  return textEncoder.encode(JSON.stringify(value)).length
 }
 
 function makeGameId(): string {
