@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 
+import { CopyButton } from '@/components/CopyButton'
 import type { RelayStatus } from '@/features/relay'
 import { quizAudio } from '@/features/quiz/audio'
 
@@ -63,6 +64,12 @@ export function QuizLayout({
         {roomCode && (
           <span className="quiz-room-code">
             房间 <b>{roomCode}</b>
+            <CopyButton
+              value={roomCode}
+              className="quiz-copy-code"
+              title="复制房间码"
+              ariaLabel="复制房间码"
+            />
           </span>
         )}
 

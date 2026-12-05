@@ -1,4 +1,4 @@
-// room-code.js — 房间码输入框的统一处理。
+// room-code.js — 房间码输入与复制。
 //
 // 手机中文输入法（26 键）在组合期间会把拼音留在 input.value 里。此时如果
 // 立刻改写 value（过滤、大写都会改），输入法的候选和光标就会被打断，表现为
@@ -55,5 +55,50 @@
     });
   }
 
-  window.RoomCode = { normalize: normalize, bind: bind };
+  // 非安全上下文（例如手机通过局域网 HTTP 打开）没有 Clipboard API，
+  // 这里用离屏 textarea + execCommand 兜底。
+  function legacyCopy(text) {
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.left = '-9999px';
+      area.style.top = '0';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+
+      var ok = false;
+      try {
+        area.focus();
+        area.select();
+        area.setSelectionRange(0, area.value.length);
+        ok = document.execCommand('copy');
+      } catch (e) {
+        ok = false;
+      }
+      document.body.removeChild(area);
+
+      if (ok) resolve();
+      else reject(new Error('copy failed'));
+    });
+  }
+
+  function copy(text) {
+    var value = text == null ? '' : String(text);
+    if (!value) return Promise.reject(new Error('empty'));
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        return Promise.resolve(navigator.clipboard.writeText(value)).catch(function () {
+          return legacyCopy(value);
+        });
+      } catch (e) {
+        return legacyCopy(value);
+      }
+    }
+    return legacyCopy(value);
+  }
+
+  window.RoomCode = { normalize: normalize, bind: bind, copy: copy };
 })();

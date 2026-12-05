@@ -654,14 +654,13 @@
   $('btnCopy').onclick = function () {
     var code = (client && client.code) || '';
     if (!code) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(code).then(
-        function () { toast('房间码已复制：' + code, 'ok'); },
-        function () { toast('复制失败，请手动记下：' + code, 'bad'); }
-      );
-    } else {
-      toast('房间码：' + code);
+    if (!window.RoomCode || !window.RoomCode.copy) {
+      return toast('复制失败，请手动记下：' + code, 'bad');
     }
+    window.RoomCode.copy(code).then(
+      function () { toast('房间码已复制：' + code, 'ok'); },
+      function () { toast('复制失败，请手动记下：' + code, 'bad'); }
+    );
   };
 
   $('btnLeave').onclick = function () {
